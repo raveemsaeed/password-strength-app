@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Password strength checker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #e8edf3;
+    --grid: rgba(22, 35, 59, 0.06);
+    --paper: #ffffff;
+    --ink: #16233b;
+    --muted: #5b6b84;
+    --line: #c9d3e0;
+    --weak: #c23b2e;
+    --medium: #a86f00;
+    --strong: #1e8a5a;
+    --t-upper: #2f5fd0;
+    --t-lower: #16233b;
+    --t-digit: #b4540a;
+    --t-special: #8a3fb5;
+    --focus: #2f5fd0;
+    --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1726;
+      --grid: rgba(255, 255, 255, 0.045);
+      --paper: #17223a;
+      --ink: #e8eef9;
+      --muted: #9aa9c4;
+      --line: #2b3a5a;
+      --weak: #ff6b5c;
+      --medium: #f0b43a;
+      --strong: #3ecf8e;
+      --t-upper: #7da2ff;
+      --t-lower: #e8eef9;
+      --t-digit: #ffa45c;
+      --t-special: #cf92f5;
+      --focus: #7da2ff;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--bg);
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 24px 24px;
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 16px;
+    line-height: 1.5;
+    padding: calc(40px + env(safe-area-inset-top, 0px)) 20px calc(48px + env(safe-area-inset-bottom, 0px));
+  }
+  main { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: clamp(1.7rem, 4.5vw, 2.4rem); line-height: 1.15; margin: 0 0 8px; font-weight: 600; letter-spacing: -0.01em; }
+  .lede { margin: 0 0 28px; color: var(--muted); max-width: 56ch; }
+
+  .panel { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin-bottom: 16px; }
+  .panel h2 { font-size: 0.95rem; font-weight: 600; margin: 0 0 12px; }
+
+  .field { display: flex; gap: 8px; }
+  .field input {
+    flex: 1; min-width: 0;
+    font: 500 1.15rem var(--mono);
+    padding: 12px 14px;
+    color: var(--ink); background: var(--bg);
+    border: 1.5px solid var(--line); border-radius: 8px;
+  }
+  .field input:focus-visible, button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  button.ghost {
+    font: 500 0.9rem var(--sans); color: var(--ink); background: transparent;
+    border: 1.5px solid var(--line); border-radius: 8px; padding: 0 16px; cursor: pointer; min-width: 76px;
+  }
+  button.ghost:hover { border-color: var(--muted); }
+
+  /* Character tiles */
+  .tiles { display: flex; flex-wrap: wrap; gap: 4px; margin: 18px 0 8px; min-height: 36px; }
+  .tile {
+    width: 28px; height: 36px; display: grid; place-items: center;
+    font: 600 1rem var(--mono); border-radius: 5px;
+    background: var(--bg); border: 1.5px solid currentColor;
+  }
+  .tile.upper { color: var(--t-upper); }
+  .tile.lower { color: var(--t-lower); }
+  .tile.digit { color: var(--t-digit); }
+  .tile.special { color: var(--t-special); }
+  .tiles-empty { color: var(--muted); font-size: 0.95rem; align-self: center; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 0.82rem; margin-bottom: 20px; }
+  .legend span { color: var(--muted); }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border: 1.5px solid; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  .legend .u::before { color: var(--t-upper); } .legend .l::before { color: var(--t-lower); }
+  .legend .d::before { color: var(--t-digit); } .legend .s::before { color: var(--t-special); }
+
+  /* Length ruler: the decision tree's cut points are at 8 and 14 characters */
+  .ruler { position: relative; height: 14px; border-radius: 7px; overflow: hidden; display: flex; background: var(--bg); }
+  .ruler i { display: block; height: 100%; opacity: 0.3; }
+  .ruler .z-weak { background: var(--weak); width: 40%; }
+  .ruler .z-medium { background: var(--medium); width: 30%; }
+  .ruler .z-strong { background: var(--strong); width: 30%; }
+  .ruler-fill { position: absolute; inset: 0 auto 0 0; width: 0; transition: width .25s ease; border-right: 3px solid var(--ink); }
+  .ruler-labels { position: relative; height: 20px; font: 0.78rem var(--mono); color: var(--muted); margin-top: 4px; }
+  .ruler-labels span { position: absolute; transform: translateX(-50%); }
+  .ruler-labels span:first-child { transform: none; }
+  .ruler-labels span:last-child { transform: translateX(-100%); }
+
+  /* Verdict */
+  .verdict { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+  .verdict-word { font-size: clamp(2rem, 7vw, 3rem); font-weight: 600; line-height: 1; letter-spacing: -0.02em; }
+  .verdict-word.weak { color: var(--weak); } .verdict-word.medium { color: var(--medium); } .verdict-word.strong { color: var(--strong); }
+  .verdict-word.idle { color: var(--muted); }
+  .verdict-note { color: var(--muted); font-size: 0.95rem; }
+
+  /* Model rows */
+  .model { padding: 12px 0; border-top: 1px solid var(--line); }
+  .model:first-child { border-top: 0; padding-top: 0; }
+  .model-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-weight: 500; }
+  .model-head .res { font-weight: 600; }
+  .res.weak { color: var(--weak); } .res.medium { color: var(--medium); } .res.strong { color: var(--strong); }
+  .probs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .prob { font-size: 0.82rem; color: var(--muted); }
+  .prob .bar { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; margin-bottom: 4px; }
+  .prob .bar b { display: block; height: 100%; width: 0; }
+  .prob.weak b { background: var(--weak); } .prob.medium b { background: var(--medium); } .prob.strong b { background: var(--strong); }
+  .prob span { font-family: var(--mono); }
+
+  /* Features */
+  .features { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 0; }
+  .features div { background: var(--bg); border-radius: 8px; padding: 10px 6px; text-align: center; }
+  .features dt { font-size: 0.78rem; color: var(--muted); }
+  .features dd { margin: 2px 0 0; font: 600 1.3rem var(--mono); }
+
+  ul.tips { margin: 0; padding-left: 20px; }
+  ul.tips li { margin: 4px 0; }
+  .ok { color: var(--strong); font-weight: 500; margin: 0; }
+
+  .error { background: color-mix(in srgb, var(--weak) 12%, var(--paper)); border-color: var(--weak); }
+  .foot { font-size: 0.85rem; color: var(--muted); margin: 8px 0 0; }
+  [hidden] { display: none !important; }
+
+  @media (max-width: 520px) {
+    .features { grid-template-columns: repeat(3, 1fr); }
+    .tile { width: 24px; height: 32px; font-size: 0.9rem; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>How strong is your password?</h1>
+  <p class="lede">Type a password and two trained models rate it as you type. Use a throwaway example if you’d rather not test a real one.</p>
+
+  <div id="error" class="panel error" role="alert" hidden></div>
+
+  <section class="panel" aria-label="Password input">
+    <div class="field">
+      <input id="pw" type="password" autocomplete="off" autocapitalize="off" spellcheck="false"
+             maxlength="128" placeholder="Enter a password" aria-label="Password">
+      <button id="toggle" class="ghost" type="button" aria-pressed="false">Show</button>
+    </div>
+
+    <div id="tiles" class="tiles" aria-hidden="true"></div>
+    <div class="legend" aria-hidden="true">
+      <span class="u">Uppercase</span><span class="l">Lowercase</span><span class="d">Digit</span><span class="s">Symbol</span>
+    </div>
+
+    <div class="ruler" aria-hidden="true">
+      <i class="z-weak"></i><i class="z-medium"></i><i class="z-strong"></i>
+      <div id="fill" class="ruler-fill"></div>
+    </div>
+    <div class="ruler-labels" aria-hidden="true">
+      <span style="left:0">0</span><span style="left:40%">8</span><span style="left:70%">14</span><span style="left:100%">20+</span>
+    </div>
+  </section>
+
+  <section class="panel" aria-live="polite">
+    <div class="verdict">
+      <div id="verdict" class="verdict-word idle">Waiting</div>
+      <div id="verdictNote" class="verdict-note">Start typing to see a rating.</div>
+    </div>
+  </section>
+
+  <section class="panel" id="modelsPanel" hidden>
+    <h2>What each model says</h2>
+    <div id="models"></div>
+    <p id="importance" class="foot"></p>
+  </section>
+
+  <section class="panel" id="featPanel" hidden>
+    <h2>What the models see</h2>
+    <dl id="features" class="features"></dl>
+  </section>
+
+  <section class="panel" id="tipsPanel" hidden>
+    <h2>How to improve it</h2>
+    <div id="tips"></div>
+  </section>
+</main>
+
+<script>
+  // Same origin when served by FastAPI; falls back to localhost if this file is opened directly.
+  const API = location.protocol === "file:" ? "http://localhost:8000" : "";
+  const $ = (id) => document.getElementById(id);
+  const pw = $("pw"), tiles = $("tiles");
+  const API_DOWN = "Can’t reach the API. Make sure the backend is running (uvicorn main:app --reload) and reload this page.";
+  const SYMBOLS = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
+  let timer = null, controller = null, revealed = false;
+
+  const kind = (c) => {
+    if (c >= "A" && c <= "Z") return "upper";
+    if (c >= "0" && c <= "9") return "digit";
+    if (SYMBOLS.includes(c)) return "special";
+    return "lower";
+  };
+  const cls = (label) => label.toLowerCase();
+  const pct = (x) => Math.round(x * 100) + "%";
+
+  function renderTiles() {
+    const v = pw.value;
+    tiles.replaceChildren();
+    if (!v) {
+      const s = document.createElement("span");
+      s.className = "tiles-empty";
+      s.textContent = "Characters appear here, colored by type.";
+      tiles.append(s);
+    }
+    for (const c of v) {
+      const t = document.createElement("span");
+      t.className = "tile " + kind(c);
+      t.textContent = revealed ? c : "•";
+      tiles.append(t);
+    }
+    $("fill").style.width = Math.min(v.length / 20, 1) * 100 + "%";
+  }
+
+  function showError(msg) {
+    const e = $("error");
+    e.textContent = msg;
+    e.hidden = !msg;
+  }
+
+  function reset() {
+    $("verdict").className = "verdict-word idle";
+    $("verdict").textContent = "Waiting";
+    $("verdictNote").textContent = "Start typing to see a rating.";
+    ["modelsPanel", "featPanel", "tipsPanel"].forEach((id) => ($(id).hidden = true));
+  }
+
+  function render(data) {
+    showError("");
+    const order = ["Weak", "Medium", "Strong"];
+    const worst = order.find((l) => data.results.some((r) => r.label === l));
+
+    $("verdict").className = "verdict-word " + cls(worst);
+    $("verdict").textContent = worst;
+    $("verdictNote").textContent = data.agree
+      ? "Both models agree."
+      : "The models disagree, so the lower rating is shown.";
+
+    const models = $("models");
+    models.replaceChildren();
+    for (const r of data.results) {
+      const row = document.createElement("div");
+      row.className = "model";
+      const head = document.createElement("div");
+      head.className = "model-head";
+      const name = document.createElement("span");
+      name.textContent = r.name;
+      const res = document.createElement("span");
+      res.className = "res " + cls(r.label);
+      res.textContent = r.label + " · " + pct(r.confidence);
+      head.append(name, res);
+
+      const probs = document.createElement("div");
+      probs.className = "probs";
+      for (const [label, p] of Object.entries(r.probabilities)) {
+        const cell = document.createElement("div");
+        cell.className = "prob " + cls(label);
+        const bar = document.createElement("div");
+        bar.className = "bar";
+        const fill = document.createElement("b");
+        fill.style.width = pct(p);
+        bar.append(fill);
+        const val = document.createElement("span");
+        val.textContent = pct(p);
+        cell.append(bar, label + " ", val);
+        probs.append(cell);
+      }
+      row.append(head, probs);
+      models.append(row);
+    }
+
+    const names = { length: "Length", uppercase: "Uppercase", lowercase: "Lowercase", digits: "Digits", special: "Symbols" };
+    const dl = $("features");
+    dl.replaceChildren();
+    for (const k of Object.keys(names)) {
+      const d = document.createElement("div");
+      const dt = document.createElement("dt"); dt.textContent = names[k];
+      const dd = document.createElement("dd"); dd.textContent = data.features[k];
+      d.append(dt, dd);
+      dl.append(d);
+    }
+
+    const tips = $("tips");
+    tips.replaceChildren();
+    if (data.suggestions.length) {
+      const ul = document.createElement("ul");
+      ul.className = "tips";
+      data.suggestions.forEach((t) => { const li = document.createElement("li"); li.textContent = t; ul.append(li); });
+      tips.append(ul);
+    } else {
+      const p = document.createElement("p");
+      p.className = "ok";
+      p.textContent = "Nothing to fix. This password is long and varied.";
+      tips.append(p);
+    }
+    ["modelsPanel", "featPanel", "tipsPanel"].forEach((id) => ($(id).hidden = false));
+  }
+
+  async function check() {
+    const value = pw.value;
+    if (!value) { reset(); return; }
+    if (controller) controller.abort();
+    controller = new AbortController();
+    try {
+      const res = await fetch(API + "/api/predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: value, model: "both" }),
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error("status " + res.status);
+      render(await res.json());
+    } catch (err) {
+      if (err.name === "AbortError") return;
+      showError(API_DOWN);
+    }
+  }
+
+  pw.addEventListener("input", () => {
+    renderTiles();
+    clearTimeout(timer);
+    timer = setTimeout(check, 200);
+  });
+
+  $("toggle").addEventListener("click", (e) => {
+    revealed = !revealed;
+    pw.type = revealed ? "text" : "password";
+    e.currentTarget.textContent = revealed ? "Hide" : "Show";
+    e.currentTarget.setAttribute("aria-pressed", String(revealed));
+    renderTiles();
+  });
+
+  // Ask the API which features the decision tree relies on.
+  fetch(API + "/api/health").then((r) => r.json()).then((h) => {
+    const imp = Object.entries(h.decision_tree_feature_importance).sort((a, b) => b[1] - a[1]);
+    if (imp[0][1] > 0.95) {
+      $("importance").textContent = "The decision tree decides almost entirely by " + imp[0][0] +
+        ". The neural network uses all five counts.";
+    }
+  }).catch(() => showError(API_DOWN));
+
+  renderTiles();
+</script>
+</body>
+</html>
